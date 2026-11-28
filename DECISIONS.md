@@ -1,53 +1,51 @@
-# Engineering & Field Decisions — Ridgeline Weather Network
+# Decisions & Notes — Ridgeline Weather Network
 
-This document records the field prioritization, uncertainty analysis, tool/implementation lessons, scaling strategy, and first-principles solar verification for the Aeron Systems data quality assignment.
+## 1. The Visit (1 Hour at One Station)
 
----
+I would send the technician to **S07 (Riverbend Farm)** rather than **S02 (North Mesa School)**.
 
-## 1. The Visit (1-Hour Technician Allocation)
+On March 26, a volunteer replaced S07's cracked anemometer with a spare unit from a different brand. Right after that swap, S07's wind speed dropped to about **27%** of what nearby stations (S08 and S03) were measuring. Because each anemometer brand converts spins to km/h differently, we cannot safely fix S07's numbers in software without knowing the new sensor's exact calibration factor. Every day we wait, we lose usable wind data.
 
-**Decision:** Prioritize **S07 (Riverbend Farm)** for the single 1-hour on-site technician visit ahead of S02 (North Mesa School).
+S02 also has an ongoing issue—its spare pressure board reads **+6.5 hPa too high** since March 21—but that offset is steady, so we can simply subtract 6.5 hPa in our analysis for now.
 
-- **Why S07 over S02:** S02 exhibits a constant static offset of `+6.5 hPa` on its replacement pressure board; because the bias is uniform against elevation-adjusted peers (`S03`), it can be corrected in post-processing (`pressure - 6.5 hPa`) with no permanent data loss. By contrast, S07 received an uncontrolled, different-brand anemometer swap on March 26 whose output is dampened to `~27%` (`0.27×`) of peer stations. Without the new sensor's pulse-per-revolution constant or wiring pinout, S07's wind record is mathematically unrecoverable in post-processing.
-- **1-Hour On-Site Execution Plan:**
-  1. Inspect the replacement anemometer model, manufacturer specifications, and logger port wiring.
-  2. Reconfigure the logger firmware with the verified pulse-per-revolution scaling multiplier.
-  3. Validate live wind speed accuracy against a calibrated handheld reference anemometer.
-
----
-
-## 2. The Least Certain Call (`flags.csv` Uncertainty Analysis)
-
-**Decision:** The **S04 (Foothills Community Garden) rain gauge blockage onset (`2025-03-23 06:00` to `2025-04-02 16:00`, `exclude`)** carries the highest uncertainty in `flags.csv`.
-
-- **Supporting Evidence:** S04 recorded `0.0 mm` for over 10 days while adjacent S02 recorded `43.8 mm`, and on April 2 a volunteer confirmed the funnel was clogged with leaves and a bird nest (producing a `33.4 mm` cleaning dump at `16:10–16:30 UTC`).
-- **Opposing Evidence:** While physical blockage on April 2 is certain, pinpointing the exact hour occlusion began on March 23 is speculative—the initial dry hours could reflect genuine localized dry weather rather than immediate 100% clogging. (In contrast, S02's `+6.5 hPa` step jump is bounded within `±0.5–1.0 hPa` against S03.)
-- **Single Additional Information Needed:** A co-located manual rain gauge daily total—or third-party NEXRAD radar accumulation—for **March 23–25** to confirm whether precipitation actually fell at S04's coordinates during the start of the flagged window.
+**What the technician should do at S07:**
+1. First, check the exact brand/model of the new anemometer and make sure the cable is wired properly into the logger port.
+2. Update the logger's wind calibration setting to match the new sensor.
+3. Spin-test it and compare the live reading against a handheld wind meter before leaving.
 
 ---
 
-## 3. Where the AI Was Wrong (Verified Implementation & Tooling Errors)
+## 2. My Least Certain Call
 
-1. **Fragmented Flag Merging (`checker.py` v1):** The initial boundary check generated `28` fragmented `rh_out_of_bounds` rows plus a duplicate `sensor_flatline` row (`43` total flags) for a single humidity episode at S05 because brief dips back to `100%` broke contiguous interval grouping. Caught by inspecting `flags.csv` and fixed with a 2-hour merge window and enclosed-flatline collapsing (`14` consolidated flags).
-2. **PowerShell `Expand-Archive` Silent Failure:** Archive extraction failed under `Expand-Archive` due to a non-interactive console `Write-Progress` error (`0x5`), leaving `input_data/` empty. Caught via `Get-ChildItem` verification and resolved using .NET `System.IO.Compression.ZipFile.ExtractToDirectory`.
-3. **PowerShell `&&` Operator Error:** Chaining commands with `&&` failed in Windows PowerShell 5.1; corrected by switching to `;` with `$LASTEXITCODE` checks.
+The decision I am least sure about in `flags.csv` is the **start time of the S04 rain gauge blockage** (`2025-03-23 06:00` to `2025-04-02 16:00`, marked `exclude`).
 
----
-
-## 4. Next Year: Scaling Unattended to 500 Stations
-
-- **What Should Change:** Replace all-pairs comparisons with **$k$-nearest neighbor ($k$-NN) spatial clustering** bounded by elevation bands; parallelize CSV/NMEA ingestion across multicore workers; attach quantitative confidence/severity scores to every flag.
-- **What Should Be Dropped:** Remove hardcoded regional thresholds (such as fixed `-35 °C` temperature limits or static UTC night hours) and replace them with **astronomical ephemeris sunrise/sunset calculations** per station coordinate plus elevation-adjusted local climatology.
-- **What Should Never Be Fully Automated:** Destructive or mutating actions—permanent station exclusion/decommissioning or silent empirical calibration shifts (e.g., S02 pressure or S07 wind scaling)—must open maintenance/review tickets for human sign-off rather than auto-mutating authoritative records.
+- **Why it looks blocked:** S04 recorded **0.0 mm** of rain for more than 10 days while nearby S02 recorded **43.8 mm**. Then on April 2 at 10:00 AM local time, a volunteer cleaned leaves and a bird nest out of the funnel, and the bucket dumped **33.4 mm** in 30 minutes.
+- **Why the start date is uncertain:** We know for sure the funnel was blocked by April 2, but we cannot tell the exact hour it got clogged. Maybe March 23–24 was actually dry at S04 and the leaves only blew in on March 26.
+- **What would settle it:** One daily total from a simple manual rain gauge near S04 (or local radar rainfall data) for **March 23–25** would tell us whether rain actually fell there during those first few days.
 
 ---
 
-## 5. By Hand: Solar Noon & Clock Verification (S04, 20 March 2025)
+## 3. Where the AI Was Wrong
 
-- **Coordinates:** S04 Longitude = `-105.146°` (`105.146° W`).
-- **Longitude Offset:** Earth rotates `360° / 24 h = 15°/h` (`4 min/deg`):
-  $$\frac{105.146^\circ}{15^\circ/\text{h}} \approx 7.0097\text{ h} \approx 7\text{h } 01\text{m behind UTC}$$
-- **Equation of Time (EoT):** On March 20 (vernal equinox), EoT adds approximately `+7.5 minutes`.
-- **Calculated Solar Noon (UTC):**
-  $$12:00 + 7\text{h } 01\text{m} + 7.5\text{m} \approx \mathbf{19:08\text{ UTC}}$$
-- **Relevance to Weather Data:** In `S04.csv` on `2025-03-20`, `ghi_wm2` peaks at `19:40 UTC` (`830 W/m²`, shifted slightly by 10-minute averaging and afternoon cloud dispersion), confirming S04's logger clock is aligned to UTC. By contrast, a desynchronized station like S06 (`-6 h` local drift) shifts its solar peak to `~13:00 UTC`, providing an independent physics-based clock check even without GPS.
+1. **Splitting one humidity issue into 28 rows:** In the first version of `checker.py`, the code created **28 separate `rh_out_of_bounds` rows** (plus an overlapping flatline row, making 43 flags total) for S05's single humidity problem on March 7–11. When I opened `flags.csv`, I saw the timestamps were all part of the same event—the sensor just briefly dipped back to `100%` for an hour here and there, which broke the grouping. We fixed it by merging gaps under 2 hours into one period (bringing `flags.csv` down to 14 clean rows).
+2. **Silent zip extraction failure on Windows:** When extracting the data pack in PowerShell, `Expand-Archive` failed with a `Write-Progress` console error and left `input_data/` empty. I noticed it when checking the folder contents, and we switched to .NET's `ZipFile.ExtractToDirectory` instead.
+
+---
+
+## 4. Next Year: Running Unattended on 500 Stations
+
+- **What I would change:** Instead of comparing every station against all other stations, group stations by nearby distance and similar elevation (for example, the 5 closest stations in the same elevation band). Also run file loading in parallel so 500 stations finish quickly, and add a confidence level (high/medium/low) to each flag.
+- **What I would drop:** Drop fixed thresholds like `-35 °C` minimum temperature or fixed UTC night hours. With 500 stations across different regions, each station should use its own latitude/longitude to calculate actual sunrise/sunset times and its own seasonal temperature range.
+- **What I would never fully automate:** Automatically changing sensor numbers (`correct`) or permanently turning off a station/channel (`exclude` for weeks). A script should raise a ticket for a human to review first, because auto-correcting the wrong offset can silently ruin good data.
+
+---
+
+## 5. By Hand: When Is the Sun Highest at S04 on 20 March 2025?
+
+- From `stations.csv`, **S04** is at longitude **105.146° West** (`-105.146°`).
+- The Earth spins 360° in 24 hours, which is **15° per hour** (or 4 minutes per degree).
+- Dividing `105.146° / 15°` gives **7.01 hours**, or **7 hours and 1 minute** behind UTC.
+- Around March 20 (the spring equinox), solar noon at Greenwich (`0°`) happens at roughly `12:07–12:08 UTC` because of the Equation of Time (+7.5 minutes).
+- Adding those together: `12:00 + 7h 01m + 7.5m` ≈ **19:08 UTC**.
+
+**Why this helps:** In `S04.csv` on March 20, sunlight (`ghi_wm2`) peaks around `19:40 UTC` (close to 19:08 UTC, with small shifts from clouds and 10-minute averaging). That confirms S04's clock is set to UTC. If a logger's clock slips to local time (like S06 shifting `-6 hours`), the sunlight peak moves to around `13:00 UTC`—so checking solar noon gives us a simple way to catch clock errors even if GPS stops working.
