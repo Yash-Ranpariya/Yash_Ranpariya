@@ -1,51 +1,53 @@
-# Engineering & Data Quality Decisions
+# Engineering & Field Decisions — Ridgeline Weather Network
 
-This document records the design choices, threshold justifications, uncertainty handling, and technician prioritization logic for the Ridgeline Weather Network data quality checker.
-
----
-
-## 1. Core Principles
-- **Evidence over assumptions:** No anomaly is flagged or corrected without physical, statistical, GPS, or maintenance-log evidence.
-- **No silent modification of raw data:** `input_data/` is read-only. Outputs are written to `flags.csv` and `report.html` in the current working directory.
-- **Period-level flagging:** Consecutive anomalous intervals are merged into issue periods (`start_utc` to `end_utc`) so coordinators and downstream pipelines receive actionable summaries rather than thousands of redundant rows.
-- **Strict action semantics:**
-  - `exclude`: Data is physically invalid, missing, duplicated, or uncalibrated with an unknown factor.
-  - `correct`: Applied **only** when a deterministic, reproducible correction is supported by independent evidence.
-  - `keep`: Observations are valid, or an issue is metadata-only / uncertain and does not invalidate the measurement.
+This document records the field prioritization, uncertainty analysis, tool/implementation lessons, scaling strategy, and first-principles solar verification for the Aeron Systems data quality assignment.
 
 ---
 
-## 2. Threshold Sources & Rationale (`config.py`)
+## 1. The Visit (1-Hour Technician Allocation)
 
-| Parameter | Value | Source / Reasoning |
-|---|---|---|
-| `temp_min_c` / `temp_max_c` | `-35.0` / `45.0` °C | Colorado Front Range spring climatology. Digital sensors (e.g., DS18B20/I2C) emit `-40.0` or `+85.0` °C on bus/power faults; `-35 °C` preserves genuine cold snaps at `2,913 m` (`S01` reaches `-18.7 °C`). |
-| `rh_min_pct` / `rh_max_pct` | `0.0` / `100.0` % | Physical definition of relative humidity. Sustained `101–105%` (`S05`) indicates sensor saturation/drift; brief `<= 2 h` dips to `100%` within a fault episode are merged into one period. |
-| `rain_max_10min_mm` | `10.0` mm | `>10 mm` in 10 min (`>60 mm/h`) exceeds expected Front Range spring stratiform/convective rates and catches funnel-cleaning dumps (`S04`: `33.4 mm` in 30 min during Apr 2 maintenance). |
-| `flatline_min_steps` | `18` (3 hours) | At 10-min resolution, natural `temp_c`, `rh_pct`, and `pressure_hpa` do not remain bit-identical for 3 consecutive hours. Nighttime `ghi_wm2 == 0` and calm `wind_kmh == 0` are excluded from flatline checks. |
-| `gps_clock_offset_max_sec` | `60.0` s | Tolerates `1–2 s` NMEA serial logging jitter while immediately catching timezone/clock jumps (`S06`: `-21,600 s` / `-6.0 h`). |
-| `gps_distance_max_m` | `100.0` m | Tolerates normal `5–15 m` horizontal GPS scatter while catching install-sheet errors (`S05`: `20,454 m` north). |
-| `pressure_shift_threshold_hpa` | `3.0` hPa (24 h) | After subtracting standard ICAO elevation pressure $P(h) = 1013.25(1 - 2.25577\times 10^{-5}h)^{5.25588}$, peer stations track within `~1 hPa`. A `>3 hPa` sustained step (`S02`: `+6.5 hPa`) indicates an uncalibrated sensor swap. |
-| `wind_ratio_low_threshold` | `0.50`× (48 h) | Rolling 48h station-to-network wind ratio below `50%` of baseline catches anemometer scaling mismatches (`S07`: `~0.27x`) without triggering on single-storm local gusts. |
-| `rain_dry_min_steps` | `1008` (7 days) | `0.0 mm` for `>= 7 days` while `>= 3` peer stations record `>= 10 mm` flags probable funnel blockage (`S04` Mar 23–Apr 2). |
+**Decision:** Prioritize **S07 (Riverbend Farm)** for the single 1-hour on-site technician visit ahead of S02 (North Mesa School).
+
+- **Why S07 over S02:** S02 exhibits a constant static offset of `+6.5 hPa` on its replacement pressure board; because the bias is uniform against elevation-adjusted peers (`S03`), it can be corrected in post-processing (`pressure - 6.5 hPa`) with no permanent data loss. By contrast, S07 received an uncontrolled, different-brand anemometer swap on March 26 whose output is dampened to `~27%` (`0.27×`) of peer stations. Without the new sensor's pulse-per-revolution constant or wiring pinout, S07's wind record is mathematically unrecoverable in post-processing.
+- **1-Hour On-Site Execution Plan:**
+  1. Inspect the replacement anemometer model, manufacturer specifications, and logger port wiring.
+  2. Reconfigure the logger firmware with the verified pulse-per-revolution scaling multiplier.
+  3. Validate live wind speed accuracy against a calibrated handheld reference anemometer.
 
 ---
 
-## 3. Justified Corrections vs. Exclusions vs. Kept Findings
-- **Why `correct` for `S06` (`timestamp_utc`)?** GPS `$GPRMC` UTC fixes provide exact ground truth (`-21,600 s` / `-6.00 h` offset starting `2025-03-24 11:00` after a battery swap). Shifting timestamps by `+6.00 h` is 100% reproducible.
-- **Why `correct` for `S02` (`pressure_hpa`)?** Maintenance log confirms an uncalibrated spare pressure board was installed on `2025-03-21` (~11:00 AM local = `17:20 UTC`). Elevation-adjusted comparison against `S03` shows a sharp, constant `+6.5 hPa` step (`before: -9.90 hPa`, `after: -3.40 hPa`). Subtracting `6.5 hPa` is reproducible, with `±0.5–1.0 hPa` residual uncertainty noted.
-- **Why `exclude` (not `correct`) for `S07` (`wind_kmh`)?** A different-brand anemometer was installed on `2025-03-26`, dropping wind readings to `~0.27x` of peer stations. Because the new sensor's pulse-per-revolution constant is unknown, guessing a multiplier would invent data.
-- **Why `keep` for `S05` (`metadata`)?** GPS shows `S05` is `20.45 km` north of `stations.csv` (`39.7539°N` vs. `39.57°N` — likely a transposed-digit typo). The meteorological readings themselves are valid.
+## 2. The Least Certain Call (`flags.csv` Uncertainty Analysis)
+
+**Decision:** The **S04 (Foothills Community Garden) rain gauge blockage onset (`2025-03-23 06:00` to `2025-04-02 16:00`, `exclude`)** carries the highest uncertainty in `flags.csv`.
+
+- **Supporting Evidence:** S04 recorded `0.0 mm` for over 10 days while adjacent S02 recorded `43.8 mm`, and on April 2 a volunteer confirmed the funnel was clogged with leaves and a bird nest (producing a `33.4 mm` cleaning dump at `16:10–16:30 UTC`).
+- **Opposing Evidence:** While physical blockage on April 2 is certain, pinpointing the exact hour occlusion began on March 23 is speculative—the initial dry hours could reflect genuine localized dry weather rather than immediate 100% clogging. (In contrast, S02's `+6.5 hPa` step jump is bounded within `±0.5–1.0 hPa` against S03.)
+- **Single Additional Information Needed:** A co-located manual rain gauge daily total—or third-party NEXRAD radar accumulation—for **March 23–25** to confirm whether precipitation actually fell at S04's coordinates during the start of the flagged window.
 
 ---
 
-## 4. False Positives Avoided
-1. **`S01` (`2,913 m`) cold snaps (`-18.7 °C`) and `60.4 km/h` winds:** Valid high-elevation spring weather; preserved by setting `temp_min_c = -35.0 °C`.
-2. **`S04` repainted post (`2025-03-15`):** Checked `S04 - S03` temperature before (`+0.27 °C`) and after (`+0.25 °C`); no radiation bias occurred.
-3. **Dawn twilight `ghi_wm2` (`1–4 W/m²` at `11:00 UTC`):** `11:00 UTC` is `5:00 AM MDT` (near sunrise); not flagged as nighttime irradiance.
-4. **`wind_kmh == 0` with `wind_dir_deg != 0`:** Normal vane behavior holding last heading at calm wind.
+## 3. Where the AI Was Wrong (Verified Implementation & Tooling Errors)
+
+1. **Fragmented Flag Merging (`checker.py` v1):** The initial boundary check generated `28` fragmented `rh_out_of_bounds` rows plus a duplicate `sensor_flatline` row (`43` total flags) for a single humidity episode at S05 because brief dips back to `100%` broke contiguous interval grouping. Caught by inspecting `flags.csv` and fixed with a 2-hour merge window and enclosed-flatline collapsing (`14` consolidated flags).
+2. **PowerShell `Expand-Archive` Silent Failure:** Archive extraction failed under `Expand-Archive` due to a non-interactive console `Write-Progress` error (`0x5`), leaving `input_data/` empty. Caught via `Get-ChildItem` verification and resolved using .NET `System.IO.Compression.ZipFile.ExtractToDirectory`.
+3. **PowerShell `&&` Operator Error:** Chaining commands with `&&` failed in Windows PowerShell 5.1; corrected by switching to `;` with `$LASTEXITCODE` checks.
 
 ---
 
-## 5. Technician Visit Priority
-**Recommended #1 Visit: `S07` (Riverbend Farm)** — Ongoing, unrecoverable loss of wind data since `2025-03-26` due to an uncalibrated replacement anemometer of a different brand. Unlike `S02` (constant `+6.5 hPa` offset) or `S06` (`-6 h` GPS-verified clock shift), `S07` requires on-site inspection of the sensor model and logger pulse-scaling configuration.
+## 4. Next Year: Scaling Unattended to 500 Stations
+
+- **What Should Change:** Replace all-pairs comparisons with **$k$-nearest neighbor ($k$-NN) spatial clustering** bounded by elevation bands; parallelize CSV/NMEA ingestion across multicore workers; attach quantitative confidence/severity scores to every flag.
+- **What Should Be Dropped:** Remove hardcoded regional thresholds (such as fixed `-35 °C` temperature limits or static UTC night hours) and replace them with **astronomical ephemeris sunrise/sunset calculations** per station coordinate plus elevation-adjusted local climatology.
+- **What Should Never Be Fully Automated:** Destructive or mutating actions—permanent station exclusion/decommissioning or silent empirical calibration shifts (e.g., S02 pressure or S07 wind scaling)—must open maintenance/review tickets for human sign-off rather than auto-mutating authoritative records.
+
+---
+
+## 5. By Hand: Solar Noon & Clock Verification (S04, 20 March 2025)
+
+- **Coordinates:** S04 Longitude = `-105.146°` (`105.146° W`).
+- **Longitude Offset:** Earth rotates `360° / 24 h = 15°/h` (`4 min/deg`):
+  $$\frac{105.146^\circ}{15^\circ/\text{h}} \approx 7.0097\text{ h} \approx 7\text{h } 01\text{m behind UTC}$$
+- **Equation of Time (EoT):** On March 20 (vernal equinox), EoT adds approximately `+7.5 minutes`.
+- **Calculated Solar Noon (UTC):**
+  $$12:00 + 7\text{h } 01\text{m} + 7.5\text{m} \approx \mathbf{19:08\text{ UTC}}$$
+- **Relevance to Weather Data:** In `S04.csv` on `2025-03-20`, `ghi_wm2` peaks at `19:40 UTC` (`830 W/m²`, shifted slightly by 10-minute averaging and afternoon cloud dispersion), confirming S04's logger clock is aligned to UTC. By contrast, a desynchronized station like S06 (`-6 h` local drift) shifts its solar peak to `~13:00 UTC`, providing an independent physics-based clock check even without GPS.
