@@ -1,6 +1,6 @@
 Full Name: Yash Ranpariya
 Email: yashranpariya32@gmail.com
-Video: [My video link]
+Video: https://drive.google.com/file/d/1Gq2t-FrXWoV9LxAT2DcLw9GprWJB2lqT/view?usp=sharing
 Run: python checker.py input_data
 
 # Aeron Weather Network — Data Quality Checker
@@ -93,7 +93,6 @@ All 11 test cases use isolated temporary synthetic data packs (`tempfile.Tempora
 - **Multi-station synthetic unit tests:** The 11 unit tests cover per-station, GPS, missing-file, uncertainty, and CLI checks; the 3 cross-station checks (pressure offset, wind scaling, rain blockage) were validated on `input_data` rather than multi-day multi-station synthetic test fixtures.
 - **Unresolved ground-truth unknowns:** S07's replacement anemometer pulse-per-revolution constant is unknown (so wind after Mar 26 is excluded rather than corrected), and the exact onset hour of S04's rain funnel blockage between Mar 23 and Apr 2 remains uncertain without co-located manual/radar rain data.
 - **Static regional bounds:** Thresholds in `config.py` are tuned for mid-latitude mountain-front spring conditions and would need localization for a 500-station continental deployment (see `DECISIONS.md`).
-- **Pending personal links:** Replace `[My full name]`, `[My email]`, and `[My video link]` at the top of this file before final submission.
 
 ---
 
