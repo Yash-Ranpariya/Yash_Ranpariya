@@ -1,18 +1,29 @@
 # Dataset must not be committed to GitHub
 input_data/
 
-# Python caches and virtual environments
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Python caches
 __pycache__/
 *.py[cod]
 *$py.class
-.venv/
-venv/
-.pytest_cache/
 *.egg-info/
 dist/
 build/
 
-# OS / IDE files
+# Test & coverage artifacts
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Temporary & OS/IDE files
+*.tmp
+*.bak
+*.log
 .DS_Store
 Thumbs.db
 .vscode/
