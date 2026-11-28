@@ -6,7 +6,7 @@ I would send the technician to **S07 (Riverbend Farm)** rather than **S02 (North
 
 On March 26, a volunteer replaced S07's cracked anemometer with a spare unit from a different brand. Right after that swap, S07's wind speed dropped to about **27%** of what nearby stations (S08 and S03) were measuring. Because each anemometer brand converts spins to km/h differently, we cannot safely fix S07's numbers in software without knowing the new sensor's exact calibration factor. Every day we wait, we lose usable wind data.
 
-S02 also has an ongoing issue—its spare pressure board reads **+6.5 hPa too high** since March 21—but that offset is steady, so we can simply subtract 6.5 hPa in our analysis for now.
+S02 also has an ongoing issue—its spare pressure board reads **+6.8 hPa too high** since March 21—but that offset is steady, so we can simply subtract 6.8 hPa in our analysis for now.
 
 **What the technician should do at S07:**
 1. First, check the exact brand/model of the new anemometer and make sure the cable is wired properly into the logger port.
@@ -27,8 +27,8 @@ The decision I am least sure about in `flags.csv` is the **start time of the S04
 
 ## 3. Where the AI Was Wrong
 
-1. **Splitting one humidity issue into 28 rows:** In the first version of `checker.py`, the code created **28 separate `rh_out_of_bounds` rows** (plus an overlapping flatline row, making 43 flags total) for S05's single humidity problem on March 7–11. When I opened `flags.csv`, I saw the timestamps were all part of the same event—the sensor just briefly dipped back to `100%` for an hour here and there, which broke the grouping. We fixed it by merging gaps under 2 hours into one period (bringing `flags.csv` down to 14 clean rows).
-2. **Silent zip extraction failure on Windows:** When extracting the data pack in PowerShell, `Expand-Archive` failed with a `Write-Progress` console error and left `input_data/` empty. I noticed it when checking the folder contents, and we switched to .NET's `ZipFile.ExtractToDirectory` instead.
+1. **Splitting one humidity issue into 28 rows:** In the first version of `checker.py`, the code created **28 separate `rh_out_of_bounds` rows** (plus an overlapping flatline row, making 43 flags total) for S05's single humidity problem on March 7–11. When I inspected `flags.csv`, I saw the timestamps were all part of the same event—the sensor just briefly dipped back to `100%` for an hour here and there, which broke the grouping. We fixed it by merging gaps under 2 hours into one period (bringing `flags.csv` down to 14 clean rows).
+2. **Inconsistent S02 pressure offset across outputs (documentation inconsistency):** Our final audit caught that `report.html` and `DECISIONS.md` initially stated `+6.5 hPa` / `-6.5 hPa` (from an earlier single-peer `S02` vs. `S03` check), whereas `analysis.py` and `flags.csv` computed **`+6.8 hPa` / `-6.8 hPa`** against all 7 elevation-adjusted peers. We aligned `report.html` and `DECISIONS.md` to `-6.8 hPa` so every file matches `flags.csv`.
 
 ---
 
@@ -48,4 +48,4 @@ The decision I am least sure about in `flags.csv` is the **start time of the S04
 - Around March 20 (the spring equinox), solar noon at Greenwich (`0°`) happens at roughly `12:07–12:08 UTC` because of the Equation of Time (+7.5 minutes).
 - Adding those together: `12:00 + 7h 01m + 7.5m` ≈ **19:08 UTC**.
 
-**Why this helps:** In `S04.csv` on March 20, sunlight (`ghi_wm2`) peaks around `19:40 UTC` (close to 19:08 UTC, with small shifts from clouds and 10-minute averaging). That confirms S04's clock is set to UTC. If a logger's clock slips to local time (like S06 shifting `-6 hours`), the sunlight peak moves to around `13:00 UTC`—so checking solar noon gives us a simple way to catch clock errors even if GPS stops working.
+**Why this helps (and its limits):** In `S04.csv` on March 20, sunlight (`ghi_wm2`) peaks around `19:40 UTC` (close to 19:08 UTC, with small shifts from clouds and 10-minute averaging). That supports S04's clock being set to UTC, while a multi-hour shift (like S06's `-6 hours`) moves the peak to around `13:00 UTC`. Because clouds and 10-minute averaging can shift the observed peak by ~20–30 minutes, solar noon is useful supporting evidence for large clock jumps rather than definitive proof of minute-level accuracy.

@@ -213,6 +213,8 @@ def attach_maintenance_evidence(
 
     window = pd.Timedelta(hours=cfg.maint_match_window_hours)
     for flag in flags:
+        if flag.get("channel") == "metadata":
+            continue
         st = flag["station_id"]
         start_ts = pd.to_datetime(flag["start_utc"], errors="coerce")
         end_ts = pd.to_datetime(flag["end_utc"], errors="coerce")
