@@ -1,5 +1,5 @@
-Full Name: [My full name]
-Email: [My email]
+Full Name: Yash Ranpariya
+Email: yashranpariya32@gmail.com
 Video: [My video link]
 Run: python checker.py input_data
 
